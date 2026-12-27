@@ -7,10 +7,7 @@ Last reviewed: 2026-12-27 (issue #182).
 - Write endpoints and cron endpoints use a bearer secret and **fail closed**:
   the env var unset or empty returns `503`, a missing or wrong token returns `401`.
   Comparison is constant-time (`lib/auth.ts`, `checkBearerAuth`).
-- The read-only dashboard routes are **not** authenticated at the application level
-  (see "Anti-goals" in `CLAUDE.md`). They return internal operations data, so the
-  deployment must be protected at the host level (e.g. Vercel Deployment Protection).
-  Tracked in a follow-up issue.
+- The read-only dashboard routes are gated by middleware (see "Dashboard gate" below).
 
 ## Routes
 
@@ -32,9 +29,21 @@ Last reviewed: 2026-12-27 (issue #182).
 | `/api/search` | GET | none | | Search across pages/products/issues/decisions |
 | `/api/sessions` | GET | none | | Live sessions and history |
 
-## Decision
+## Dashboard gate (issue #183)
 
-Unauthenticated GET routes are left as-is in code (the dashboard pages fetch them
-same-origin and there is no login flow). Protection is expected at deployment
-level; the owner must confirm it is enabled. Follow-up issue covers either enabling
-Deployment Protection or adding a `middleware.ts` gate.
+`middleware.ts` gates every GET/HEAD request (pages and `/api/*`) using
+`lib/dashboard-auth.ts`. Writes and the cron/snapshot routes keep their own
+bearer checks and pass through untouched.
+
+- `WHITEBOX_DASHBOARD_TOKEN` set: a request needs `Authorization: Bearer <token>`
+  or the `wb_dashboard` cookie. Missing or wrong returns `401`. Loopback does not
+  bypass. Comparison is constant-time (SHA-256 digests, Web Crypto, Edge safe).
+  Browser bootstrap: open any page once with `?token=<token>`; an httpOnly,
+  SameSite=Strict cookie is stored and the token is stripped from the URL by redirect.
+  Prefer the header for scripts: query strings can appear in access logs.
+- Unset: only loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) are served, so
+  `npm run dev` works unchanged. Any other host gets `401` (fail closed). A deployed
+  instance therefore needs the variable set.
+- `/api/agent/[id]` rejects ids outside `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` with `400`.
+
+Table above: all "none" GET rows are now covered by this gate.
