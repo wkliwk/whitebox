@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
 import { writeHeartbeat, removeHeartbeat, getAllHeartbeats, setAgentLastTask, pushSessionHistory, type Heartbeat } from "@/lib/redis";
 import { writeDailyCostSnapshot } from "@/lib/costs";
+import { checkBearerAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  // Auth: shared secret
-  const secret = process.env.HEARTBEAT_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-    }
+  // Auth: shared secret (fail-closed when HEARTBEAT_SECRET is unset)
+  const authResult = checkBearerAuth(req, "HEARTBEAT_SECRET");
+  if (!authResult.ok) {
+    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }
 
   const body = await req.json();

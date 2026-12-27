@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkBearerAuth } from "@/lib/auth";
 import { getAllHeartbeats, isStaleAlertSent, setStaleAlertSent } from "@/lib/redis";
 
 const STALE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
@@ -20,13 +21,10 @@ async function sendTelegramAlert(message: string): Promise<void> {
 }
 
 export async function GET(req: NextRequest) {
-  // Auth check
-  const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  // Auth check (fail-closed when CRON_SECRET is unset)
+  const authResult = checkBearerAuth(req, "CRON_SECRET");
+  if (!authResult.ok) {
+    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }
 
   const heartbeats = await getAllHeartbeats();
