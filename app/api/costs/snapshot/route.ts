@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
+import { checkBearerAuth } from "@/lib/auth";
 import { pushCostSnapshot, type DailyCostSnapshot } from "@/lib/redis";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const token = process.env.WHITEBOX_PUSH_TOKEN;
-  if (token) {
-    const auth = req.headers.get("authorization");
-    if (auth !== `Bearer ${token}`) {
-      return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-    }
+  // Fail-closed when WHITEBOX_PUSH_TOKEN is unset
+  const authResult = checkBearerAuth(req, "WHITEBOX_PUSH_TOKEN");
+  if (!authResult.ok) {
+    return NextResponse.json({ error: authResult.error }, { status: authResult.status });
   }
 
   const body = await req.json() as Partial<DailyCostSnapshot>;
